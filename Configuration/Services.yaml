@@ -1,0 +1,14 @@
+services:
+  _defaults:
+    autowire: true
+    autoconfigure: true
+    public: false
+
+  SchmidtWebmedia\HtmlTextImporter\Service\HtmlParser: ~
+  SchmidtWebmedia\HtmlTextImporter\Service\ContentImporter: ~
+  SchmidtWebmedia\HtmlTextImporter\Command\ImportCommand:
+    tags:
+      - name: console.command
+        command: 'html:import'
+        description: 'Import local HTML into native TYPO3 text content elements'
+        schedulable: false

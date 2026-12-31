@@ -1,0 +1,14 @@
+"pages"
+,"uid","pid","title","doktype","hidden","deleted","sys_language_uid","is_siteroot"
+,9,0,"Privacy",1,0,0,0,1
+,10,0,"Other",1,0,0,0,0
+"tt_content"
+,"uid","pid","CType","header","bodytext","colPos","sys_language_uid","sorting","hidden","deleted"
+,11,9,"text","Old text","<p>Old</p>",0,0,256,0,0
+,12,9,"html","Matomo Opt-out","<p>Opt-out</p>",0,0,512,0,0
+,13,9,"text","Other column","<p>Other</p>",1,0,768,0,0
+,14,10,"text","Other page","<p>Other</p>",0,0,256,0,0
+,15,9,"text","Hidden text","<p>Hidden</p>",0,0,1024,1,0
+"be_users"
+,"uid","pid","username","admin","disable","deleted"
+,1,0,"admin",1,0,0

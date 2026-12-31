@@ -1,0 +1,59 @@
+{
+  "name": "schmidtwebmedia/html-text-importer",
+  "description": "Import semantically structured HTML documents into native TYPO3 text content elements using the command line.",
+  "type": "typo3-cms-extension",
+  "license": "GPL-2.0-or-later",
+  "keywords": [
+    "typo3",
+    "html",
+    "import",
+    "content",
+    "cli"
+  ],
+  "homepage": "https://github.com/SchmidtWebmedia/html-text-importer",
+  "authors": [
+    {
+      "name": "Marco Schmidt",
+      "role": "Developer"
+    }
+  ],
+  "require": {
+    "ext-dom": "*",
+    "ext-libxml": "*",
+    "ext-mbstring": "*",
+    "php": "^8.2",
+    "symfony/console": "^6.4 || ^7.0 || ^8.0",
+    "typo3/cms-core": "^12.4 || ^13.4 || ^14.3",
+    "typo3/cms-fluid-styled-content": "^12.4 || ^13.4 || ^14.3"
+  },
+  "require-dev": {
+    "phpunit/phpunit": "^10.5 || ^11.5",
+    "typo3/testing-framework": "^8.0 || ^9.0"
+  },
+  "autoload": {
+    "psr-4": {
+      "SchmidtWebmedia\\HtmlTextImporter\\": "Classes/"
+    }
+  },
+  "autoload-dev": {
+    "psr-4": {
+      "SchmidtWebmedia\\HtmlTextImporter\\Tests\\": "Tests/"
+    }
+  },
+  "extra": {
+    "typo3/cms": {
+      "extension-key": "html_text_importer",
+      "version": "0.1.0",
+      "Package": {
+        "providesPackages": {}
+      }
+    }
+  },
+  "config": {
+    "sort-packages": true,
+    "allow-plugins": {
+      "typo3/class-alias-loader": true,
+      "typo3/cms-composer-installers": true
+    }
+  }
+}

@@ -1,0 +1,13 @@
+rootPageId: 9
+base: 'https://example.test/'
+languages:
+  - languageId: 0
+    enabled: true
+    title: English
+    base: /
+    locale: en_US.UTF-8
+  - languageId: 1
+    enabled: true
+    title: German
+    base: /de/
+    locale: de_DE.UTF-8

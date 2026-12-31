@@ -1,0 +1,47 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - typo3: '12.4.*'
+            php: '8.2'
+            testing-framework: '^8.0'
+            phpunit: '^10.5'
+            # Public v12 packages are EOL; allow them only in this isolated test job.
+            composer-options: '--no-security-blocking'
+          - typo3: '13.4.*'
+            php: '8.3'
+            testing-framework: '^9.0'
+            phpunit: '^11.5'
+          - typo3: '14.3.*'
+            php: '8.4'
+            testing-framework: '^9.0'
+            phpunit: '^11.5'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: dom, intl, mbstring, pdo_sqlite, sqlite3, zip
+          coverage: none
+      - name: Install dependencies
+        run: >-
+          composer update --no-interaction --prefer-dist ${{ matrix.composer-options }}
+          --with typo3/cms-core:${{ matrix.typo3 }}
+          --with typo3/cms-fluid-styled-content:${{ matrix.typo3 }}
+          --with typo3/testing-framework:${{ matrix.testing-framework }}
+          --with phpunit/phpunit:${{ matrix.phpunit }}
+      - name: Unit tests
+        run: vendor/bin/phpunit -c phpunit.xml
+      - name: Functional tests
+        env:
+          TYPO3_PATH_ROOT: ${{ github.workspace }}/public
+        run: vendor/bin/phpunit -c phpunit.functional.xml
