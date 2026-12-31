@@ -6,6 +6,7 @@ services:
 
   SchmidtWebmedia\HtmlTextImporter\Service\HtmlParser: ~
   SchmidtWebmedia\HtmlTextImporter\Service\ContentImporter: ~
+  SchmidtWebmedia\HtmlTextImporter\Service\UpdatePlanner: ~
   SchmidtWebmedia\HtmlTextImporter\Command\ImportCommand:
     tags:
       - name: console.command

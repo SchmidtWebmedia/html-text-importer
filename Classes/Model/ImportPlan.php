@@ -20,6 +20,7 @@ final readonly class ImportPlan
         public array $sections,
         public array $replace,
         public array $preserve,
+        public bool $clean = false,
     ) {
     }
 }

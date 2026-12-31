@@ -33,22 +33,11 @@ final class HtmlParser
             return new ParseResult([], [], [], ['The document must contain non-empty, valid UTF-8 HTML.']);
         }
 
-        $html = $this->prepareHtml($html);
-        $document = new DOMDocument('1.0', 'UTF-8');
-        $previousErrorSetting = libxml_use_internal_errors(true);
-        libxml_clear_errors();
-        try {
-            $loaded = $document->loadHTML('<?xml encoding="UTF-8">' . $html, LIBXML_NONET);
-            $parseErrors = libxml_get_errors();
-        } finally {
-            libxml_clear_errors();
-            libxml_use_internal_errors($previousErrorSetting);
-        }
-        if (!$loaded) {
+        [$document, $parseErrors] = $this->loadDocument($html);
+        if ($document === null) {
             return new ParseResult([], [], [], ['The HTML document could not be parsed.']);
         }
 
-        $document->encoding = 'UTF-8';
         $warnings = [];
         $errors = [];
         foreach ($parseErrors as $parseError) {
@@ -165,6 +154,53 @@ final class HtmlParser
             array_values(array_unique($warnings)),
             array_values(array_unique($errors)),
         );
+    }
+
+    public function leadingHeading(string $html): ?string
+    {
+        if (trim($html) === '' || !preg_match('//u', $html) || str_contains($html, "\0")) {
+            return null;
+        }
+        [$document] = $this->loadDocument($html);
+        if ($document === null) {
+            return null;
+        }
+        $xpath = new DOMXPath($document);
+        foreach ($xpath->query('/html/body') as $body) {
+            foreach ($body->childNodes as $node) {
+                foreach ($this->headingBlocks($node) as $block) {
+                    if ($block instanceof DOMElement && in_array($block->tagName, self::HEADINGS, true)) {
+                        $heading = $this->headingText($block);
+                        return $heading !== '' ? $heading : null;
+                    }
+                    if ($this->hasContent($block, false)) {
+                        return null;
+                    }
+                    if ($block instanceof DOMElement && !in_array($block->tagName, [...self::WRAPPERS, 'a', 'p'], true)) {
+                        return null;
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    /** @return array{?DOMDocument, list<\LibXMLError>} */
+    private function loadDocument(string $html): array
+    {
+        $html = $this->prepareHtml($html);
+        $document = new DOMDocument('1.0', 'UTF-8');
+        $previousErrorSetting = libxml_use_internal_errors(true);
+        libxml_clear_errors();
+        try {
+            $loaded = $document->loadHTML('<?xml encoding="UTF-8">' . $html, LIBXML_NONET);
+            $parseErrors = libxml_get_errors();
+        } finally {
+            libxml_clear_errors();
+            libxml_use_internal_errors($previousErrorSetting);
+        }
+        $document->encoding = 'UTF-8';
+        return [$loaded ? $document : null, $parseErrors];
     }
 
     private function prepareHtml(string $html): string

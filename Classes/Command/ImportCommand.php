@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace SchmidtWebmedia\HtmlTextImporter\Command;
 
 use InvalidArgumentException;
+use SchmidtWebmedia\HtmlTextImporter\Model\UpdatePlan;
+use SchmidtWebmedia\HtmlTextImporter\Model\UpdateStatus;
 use SchmidtWebmedia\HtmlTextImporter\Service\ContentImporter;
 use SchmidtWebmedia\HtmlTextImporter\Service\HtmlParser;
 use Symfony\Component\Console\Command\Command;
@@ -35,6 +37,9 @@ final class ImportCommand extends Command
             ->addOption('split-level', null, InputOption::VALUE_REQUIRED, 'Heading levels h1 through h6, comma-separated', 'h2')
             ->addOption('skip-h1', null, InputOption::VALUE_NONE, 'Skip the leading H1 document title')
             ->addOption('section-index', null, InputOption::VALUE_NONE, 'Enable section indexes for imported elements')
+            ->addOption('update', null, InputOption::VALUE_NONE, 'Update uniquely matched text elements and insert new sections')
+            ->addOption('clean', null, InputOption::VALUE_NONE, 'Replace all native text elements in the target scope, except preserved UIDs')
+            ->addOption('exclude', null, InputOption::VALUE_REQUIRED, 'Content element UIDs to exclude from --clean, comma-separated')
             ->addOption('dry-run', null, InputOption::VALUE_NONE, 'Analyze and validate without changing records')
             ->addOption('replace', null, InputOption::VALUE_REQUIRED, 'Native text element UIDs to replace, comma-separated')
             ->addOption('preserve', null, InputOption::VALUE_REQUIRED, 'Existing element UIDs to keep, comma-separated');
@@ -53,8 +58,21 @@ final class ImportCommand extends Command
             $page = $this->integer($input->getOption('page'), 'page', 1);
             $colPos = $this->integer($input->getOption('col-pos'), 'col-pos', PHP_INT_MIN);
             $language = $this->integer($input->getOption('language'), 'language', 0);
+            $update = (bool)$input->getOption('update');
+            $clean = (bool)$input->getOption('clean');
             $replace = $this->uidList($input->getOption('replace'), 'replace');
+            if ($clean && ($update || $replace !== [])) {
+                throw new InvalidArgumentException('--clean cannot be combined with --update or --replace.');
+            }
+            if ($update && $replace !== []) {
+                throw new InvalidArgumentException('--update and --replace cannot be combined.');
+            }
             $preserve = $this->uidList($input->getOption('preserve'), 'preserve');
+            $exclude = $this->uidList($input->getOption('exclude'), 'exclude');
+            if ($exclude !== [] && !$clean) {
+                throw new InvalidArgumentException('--exclude requires --clean.');
+            }
+            $preserve = array_values(array_unique(array_merge($preserve, $exclude)));
             if (array_intersect($replace, $preserve) !== []) {
                 throw new InvalidArgumentException(
                     'The same content UID cannot be selected for replacement and preservation.'
@@ -67,12 +85,14 @@ final class ImportCommand extends Command
             if ($html === false) {
                 throw new InvalidArgumentException('The local HTML file could not be read.');
             }
+            $mode = $clean ? 'clean' : ($update ? 'update' : 'import');
+            $modeLabel = $dryRun ? ($mode === 'import' ? 'dry-run' : $mode . ' (dry-run)') : $mode;
             $io->definitionList(
                 ['Source' => OutputFormatter::escape($file)],
                 ['Target page UID' => (string)$page],
                 ['Column / Language' => $colPos . ' / ' . $language],
                 ['Split levels' => OutputFormatter::escape(implode(', ', $levels))],
-                ['Mode' => $dryRun ? 'dry-run' : 'import'],
+                ['Mode' => $modeLabel],
             );
             $parsed = $this->parser->parse($html, $levels, (bool)$input->getOption('skip-h1'));
             if ($parsed->headings !== []) {
@@ -87,6 +107,17 @@ final class ImportCommand extends Command
                 $io->text('No database changes performed.');
                 return Command::FAILURE;
             }
+            if ($update) {
+                $plan = $this->importer->planUpdate(
+                    $parsed,
+                    $page,
+                    $colPos,
+                    $language,
+                    (bool)$input->getOption('section-index'),
+                    $preserve,
+                );
+                return $this->runUpdate($io, $plan, $dryRun, count($parsed->warnings));
+            }
             $plan = $this->importer->plan(
                 $parsed,
                 $page,
@@ -95,8 +126,12 @@ final class ImportCommand extends Command
                 (bool)$input->getOption('section-index'),
                 $replace,
                 $preserve,
+                $clean,
             );
             $io->section('Target page: ' . OutputFormatter::escape($plan->page['title']) . ' (UID: ' . $page . ')');
+            if ($clean) {
+                $io->text('All listed replacement records will be removed after the new content has been created successfully.');
+            }
             foreach ($plan->sections as $section) {
                 $label = $section->header !== '' ? $section->header : '(bodytext without native header)';
                 $io->text('[NEW] ' . OutputFormatter::escape($label));
@@ -140,6 +175,60 @@ final class ImportCommand extends Command
             return Command::FAILURE;
         }
         $io->success('Import completed.');
+        return Command::SUCCESS;
+    }
+
+    private function runUpdate(SymfonyStyle $io, UpdatePlan $plan, bool $dryRun, int $warnings): int
+    {
+        $io->section('Target page: ' . OutputFormatter::escape($plan->page['title']) . ' (UID: ' . $plan->page['uid'] . ')');
+        $counts = array_fill_keys(array_column(UpdateStatus::cases(), 'value'), 0);
+        foreach ($plan->entries as $entry) {
+            $counts[$entry->status->value]++;
+            $line = '[' . $entry->status->value . '] ' . $entry->label;
+            if ($entry->uid !== null) {
+                $line .= ' (UID: ' . $entry->uid . ')';
+            }
+            if ($entry->status === UpdateStatus::Inserted) {
+                if ($entry->afterEntry !== null) {
+                    $line .= ' (after planned section "' . $plan->entries[$entry->afterEntry]->label . '")';
+                } elseif ($entry->afterUid === 0) {
+                    $line .= ' (at the beginning of the page)';
+                } else {
+                    $line .= ' (after UID: ' . $entry->afterUid . ')';
+                }
+            }
+            if ($entry->detail !== '') {
+                $line .= ' — ' . $entry->detail;
+            }
+            $io->text(OutputFormatter::escape($line));
+        }
+        $summary = [];
+        foreach ($counts as $status => $count) {
+            $summary[] = [$status => (string)$count];
+        }
+        $summary[] = ['Warnings' => (string)$warnings];
+        $io->definitionList(...$summary);
+
+        if ($plan->hasConflicts()) {
+            $io->error('Resolve the update conflicts before applying the plan. No content records were changed.');
+            return Command::FAILURE;
+        }
+        if ($dryRun || ($counts[UpdateStatus::Inserted->value] === 0 && $counts[UpdateStatus::Updated->value] === 0)) {
+            $io->success('No database changes performed.');
+            return Command::SUCCESS;
+        }
+        Bootstrap::initializeBackendAuthentication();
+        $result = $this->importer->executeUpdate($plan);
+        $io->definitionList(
+            ['Inserted content UIDs' => implode(', ', $result->created) ?: '(none)'],
+            ['Updated content UIDs' => implode(', ', $result->updated) ?: '(none)'],
+        );
+        if ($result->errors !== []) {
+            $io->error($result->errors);
+            $io->warning('Update stopped. Check the reported UIDs before retrying because completed operations may have been committed.');
+            return Command::FAILURE;
+        }
+        $io->success('Update completed.');
         return Command::SUCCESS;
     }
 
