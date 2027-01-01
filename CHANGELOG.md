@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Normalize HTML formatting whitespace and block line boundaries to prevent extra paragraphs during TYPO3 RTE rendering, while retaining explicit breaks, inline elements, lists and tables.
+- Match previously imported unheaded text by its normalized bodytext so formatting-only updates retain existing UIDs.
+
 - Apply `--section-index` to matched existing text elements in update mode, even when their bodytext is unchanged, and report the changed fields in the update plan.
 
 - Add `--clean` to replace all native text records in the target page, column, and language after successfully creating the new content.
@@ -19,4 +22,4 @@
 - Add section-index, column, language, title-skipping, and dry-run options.
 - Support explicit replacement and preservation by UID with scope validation, creation-before-deletion, and partial-failure reporting.
 - Add parser unit tests, TYPO3 functional tests, and a GitHub Actions compatibility matrix for TYPO3 12.4, 13.4, and 14.3.
-- Verify all import modes locally on TYPO3 12.4.45, 13.4.42, and 14.3.14 (59 tests per version).
+- Verify all import modes locally on TYPO3 12.4.45, 13.4.42, and 14.3.14 (65 tests per version).

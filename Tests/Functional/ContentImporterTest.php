@@ -18,6 +18,7 @@ use TYPO3\CMS\Core\Database\ConnectionPool;
 use TYPO3\CMS\Core\Localization\LanguageServiceFactory;
 use TYPO3\CMS\Core\Site\SiteFinder;
 use TYPO3\CMS\Core\Utility\GeneralUtility;
+use TYPO3\CMS\Frontend\ContentObject\ContentObjectRenderer;
 use TYPO3\TestingFramework\Core\Functional\FunctionalTestCase;
 
 final class ContentImporterTest extends FunctionalTestCase
@@ -345,6 +346,30 @@ final class ContentImporterTest extends FunctionalTestCase
         foreach ($before as $uid => $record) {
             self::assertSame($record, $after[$uid]);
         }
+    }
+
+    #[Test]
+    public function storesCompleteParagraphsForTypo3RteLineProcessing(): void
+    {
+        $html = "<h2>Address</h2>\n<p>Example Name<br />\n    Musterstraße 2a<br />\n    12345 Musterstadt</p>"
+            . "\n\n<h3>Contact</h3>\n<p>Phone<br>\n    Email</p>\n<hr>\n<p>End</p>";
+        $plan = $this->importer->plan($this->parser->parse($html), 9);
+        $result = $this->importer->execute($plan);
+        self::assertSame([], $result->errors);
+        self::assertCount(1, $result->created);
+        $stored = $this->records()[$result->created[0]]['bodytext'];
+        $expected = "<p>Example Name<br>Musterstraße 2a<br>12345 Musterstadt</p>\n"
+            . "<h3>Contact</h3>\n<p>Phone<br>Email</p>\n<hr />\n<p>End</p>";
+        self::assertSame($expected, $stored);
+
+        $renderer = GeneralUtility::makeInstance(ContentObjectRenderer::class);
+        // These are the encapsLines settings from the standard lib.parseFunc_RTE configuration.
+        $rendered = $renderer->encaps_lineSplit($stored, [
+            'encapsTagList' => 'p,pre,h1,h2,h3,h4,h5,h6,hr,dt',
+            'nonWrappedTag' => 'P',
+            'innerStdWrap_all.' => ['ifBlank' => '&nbsp;'],
+        ]);
+        self::assertSame($expected, $rendered);
     }
 
     private function records(): array

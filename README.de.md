@@ -161,9 +161,9 @@ Entferne `--dry-run`, um den Plan auszuführen. Mit `--preserve=42,43` schützt 
 
 #### Zuordnung und Erhalt bestehender Elemente
 
-Die Extension ordnet native Datensätze mit `CType=text` innerhalb der ausgewählten Seite, Spalte und Sprache anhand eindeutiger Überschriftentexte zu. Leerraum in Überschriften wird für die Zuordnung normalisiert. Groß- und Kleinschreibung, Satzzeichen und Nummerierung sind relevant. Eine führende Überschrift im Bodytext (beispielsweise eine importierte H1 oder H6) kann ein Element ohne nativen Header identifizieren. Eine Einleitung ohne identifizierbare Überschrift ist nur bei identischem Bodytext eindeutig zuzuordnen. Ändert sich ihr Bodytext und lässt sich ein vorhandenes Element ohne Überschrift nicht sicher zuordnen, meldet der Plan einen Konflikt.
+Die Extension ordnet native Datensätze mit `CType=text` innerhalb der ausgewählten Seite, Spalte und Sprache anhand eindeutiger Überschriftentexte zu. Leerraum in Überschriften wird für die Zuordnung normalisiert. Groß- und Kleinschreibung, Satzzeichen und Nummerierung sind relevant. Eine führende Überschrift im Bodytext (beispielsweise eine importierte H1 oder H6) kann ein Element ohne nativen Header identifizieren. Eine Einleitung ohne identifizierbare Überschrift ist nur bei identischem normalisiertem Bodytext eindeutig zuzuordnen. Dadurch lassen sich früher importierte Texte mit formatierendem Leerraum im Quellcode erkennen und unter Erhalt ihrer UID normalisieren. Ändert sich der Inhalt oder die Struktur und lässt sich ein vorhandenes Element ohne Überschrift nicht sicher zuordnen, meldet der Plan einen Konflikt.
 
-Zugeordnete Textelemente behalten ihre UID, den nativen Header, das Header-Layout, die Sichtbarkeit, den Frame und andere individuelle Einstellungen. Die Extension übergibt nur geänderte Felder an den DataHandler. Zusätzlich zu abweichendem bereinigtem `bodytext` aktiviert ein ausdrücklich angegebenes `--section-index` das Feld `sectionIndex` bei zugeordneten bestehenden Textelementen. Dies gilt auch bei identischem Bodytext. Ohne diesen Schalter werden die vorhandenen Abschnittsindex-Einstellungen beim Update erhalten. Neu eingefügte Elemente erhalten den gewählten Wert. TYPO3 pflegt seine üblichen Änderungs- und Lokalisierungsmetadaten. Sind alle angeforderten Werte bereits gespeichert, wird das Element übersprungen. Der wiederholte Import desselben Dokuments mit denselben Optionen ist damit idempotent. Geschützte Elemente und Abschnitte, die in der Quelle fehlen, behalten ihre Abschnittsindex-Einstellungen.
+Zugeordnete Textelemente behalten ihre UID, den nativen Header, das Header-Layout, die Sichtbarkeit, den Frame und andere individuelle Einstellungen. Die Extension übergibt nur geänderte Felder an den DataHandler. Zusätzlich zu abweichendem bereinigtem `bodytext` aktiviert ein ausdrücklich angegebenes `--section-index` das Feld `sectionIndex` bei zugeordneten bestehenden Textelementen. Dies gilt auch bei identischem Bodytext. Ohne diesen Schalter werden die vorhandenen Abschnittsindex-Einstellungen beim Update erhalten. Neu eingefügte Elemente erhalten den gewählten Wert. TYPO3 pflegt seine üblichen Änderungs- und Lokalisierungsmetadaten. Sind der normalisierte Bodytext und alle angeforderten Werte bereits gespeichert, wird das Element übersprungen. Der wiederholte Import desselben Dokuments mit denselben Optionen ist damit idempotent. Geschützte Elemente und Abschnitte, die in der Quelle fehlen, behalten ihre Abschnittsindex-Einstellungen.
 
 Alle bestehenden Abschnitte bleiben in TYPO3 erhalten, auch wenn sie in der Quelle fehlen. Andere Inhaltstypen und mit `--preserve` ausgewählte Datensätze sind geschützt. Geänderte Textelemente mit verbundenen Übersetzungen oder offenen Workspace-Versionen werden zur manuellen Prüfung als Konflikt gemeldet, da der DataHandler verknüpfte Datensätze synchronisieren kann.
 
@@ -268,6 +268,26 @@ Das folgende Fragment erzeugt beispielsweise mit `--skip-h1 --split-level=h2` zw
 
 Das erste Element hat `header=1. Überblick`, `header_layout=2` und enthält im Bodytext den Absatz, die H3-Überschrift und den zweiten Absatz. Das zweite hat `header=2. Hosting`, `header_layout=2` und die Liste im Bodytext.
 
+### HTML-Normalisierung für die TYPO3-Ausgabe
+
+Vor dem Speichern des Bodytexts normalisiert die Extension den formatierenden Leerraum im HTML-Quellcode. Dadurch kann die RTE-Frontend-Verarbeitung von TYPO3 vollständige HTML-Blöcke verarbeiten. Gewöhnlicher HTML-Leerraum innerhalb von Texten wird auf ein einzelnes Leerzeichen reduziert, wenn ein Wortabstand erforderlich ist. Vollständige Absätze und Überschriften stehen jeweils auf einer Quellcodezeile. Zwischen Blöcken wird an den von TYPO3 erwarteten Stellen ein einzelner Zeilenumbruch verwendet. Explizite `<br>`-Tags, aufeinanderfolgende Zeilenumbrüche, beabsichtigte leere Absätze, geschützte Leerzeichen, Inline-Formatierungen, Listen und Tabellen bleiben erhalten.
+
+Die folgende Adresse kann beispielsweise aus einer formatierten Quelldatei importiert werden.
+
+```html
+<p>Max Mustermann<br />
+    Musterstraße 2<br />
+    12345 Musterstadt</p>
+```
+
+Im Bodytext wird sie folgendermaßen gespeichert.
+
+```html
+<p>Max Mustermann<br>Musterstraße 2<br>12345 Musterstadt</p>
+```
+
+Jeder explizite HTML-Zeilenumbruch bleibt sichtbar. Die zusätzlichen Zeilenumbrüche und Einrückungen zur Formatierung des Quellcodes werden normalisiert, damit TYPO3s zeilenbasiertes `lib.parseFunc_RTE` daraus keine zusätzlichen Absätze erzeugt. Mit `--update` kann die Normalisierung auf bereits importierte, eindeutig zuordenbare Abschnitte angewendet werden, wobei deren UIDs erhalten bleiben.
+
 ### Bereinigung und Einschränkungen
 
 Der Parser verwendet PHP DOM und XPath bei deaktiviertem Netzwerkzugriff. Sichere Links bleiben erhalten, einschließlich relativer URLs, Fragmenten und der URL-Schemata HTTP, HTTPS, mailto und tel. Eingebettete Skripte, Stylesheets, Inline-Event-Handler, Inline-Stile und individuelle CSS-Klassen werden entfernt und gemeldet. Bei Links mit unsicheren URLs wird das Linkziel entfernt und der Linktext bleibt erhalten. Externe Ressourcen werden niemals abgerufen.
@@ -329,7 +349,7 @@ Der GitHub-Actions-Workflow führt folgende Testmatrix mit jeweils kompatiblen P
 | 13.4 | 8.3 | 9.x | 11.5 |
 | 14.3 | 8.4 | 9.x | 11.5 |
 
-Die vollständige Testsuite war lokal in DDEV mit TYPO3 **12.4.45** (PHP 8.2.36), **13.4.42** (PHP 8.3.37) und **14.3.14** (PHP 8.4.28) erfolgreich. Pro Lauf wurden 23 Unit-Tests und 36 Functional-Tests mit insgesamt 350 Assertions durchgeführt, einschließlich Update- und Clean-Modus. Der GitHub-Actions-Workflow führt dieselben Tests bei zukünftigen Pushes und Pull Requests aus.
+Die vollständige Testsuite war lokal in DDEV mit TYPO3 **12.4.45** (PHP 8.2.36), **13.4.42** (PHP 8.3.37) und **14.3.14** (PHP 8.4.28) erfolgreich. Pro Lauf wurden 27 Unit-Tests und 38 Functional-Tests mit insgesamt 377 Assertions durchgeführt, einschließlich Update- und Clean-Modus. Der GitHub-Actions-Workflow führt dieselben Tests bei zukünftigen Pushes und Pull Requests aus.
 
 Die öffentlich verfügbare TYPO3-Version 12.4 hat das Ende ihres regulären Supportzeitraums erreicht und Composer meldet Sicherheitswarnungen für die verfügbaren Pakete. Der isolierte v12-Kompatibilitätsjob erlaubt die Installation für Tests mit synthetischen Daten. Verwende für tatsächliche Websites eine aktuelle, sicherheitsgepflegte TYPO3-Version oder geeigneten Extended Support. In der Composer-Konfiguration der Extension bleibt die reguläre Blockierung unsicherer Pakete aktiv.
 

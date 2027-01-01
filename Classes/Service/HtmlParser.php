@@ -17,6 +17,11 @@ final class HtmlParser
 {
     private const HEADINGS = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'];
     private const WRAPPERS = ['div', 'span', 'main', 'article', 'section', 'header', 'footer'];
+    private const BLOCK_ELEMENTS = [
+        'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'hr', 'ul', 'ol', 'li', 'dl', 'dt', 'dd',
+        'blockquote', 'table', 'caption', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'div',
+    ];
+    private const LINE_CONTAINERS = ['div', 'blockquote', 'dl', 'dd', 'td', 'th'];
     private const ELEMENTS = [
         'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'br', 'hr', 'strong', 'b', 'em', 'i',
         'ul', 'ol', 'li', 'dl', 'dt', 'dd', 'a', 'blockquote', 'sub', 'sup', 'table',
@@ -81,7 +86,7 @@ final class HtmlParser
         $sections = [];
         $header = '';
         $headerLayout = 0;
-        $bodytext = '';
+        $bodyNodes = [];
         $hasContent = false;
         $atStart = true;
         foreach ($blocks as $block) {
@@ -95,18 +100,18 @@ final class HtmlParser
             }
             if ($isHeading && in_array($block->tagName, $splitLevels, true)) {
                 if ($header !== '' || $hasContent) {
-                    $sections[] = new Section($header, $headerLayout, trim($bodytext));
+                    $sections[] = new Section($header, $headerLayout, $this->serializeContent($bodyNodes));
                 }
                 $header = '';
                 $headerLayout = 0;
-                $bodytext = '';
+                $bodyNodes = [];
                 $hasContent = false;
                 $title = $this->headingText($block);
                 if ($title === '') {
                     $errors[] = 'A split heading <' . $block->tagName . '> is empty.';
                 } elseif ($block->tagName === 'h6') {
                     $warnings[] = 'H6 headings remain in the bodytext because the standard header layout has no H6 value.';
-                    $bodytext = $document->saveHTML($block);
+                    $bodyNodes[] = $block;
                     $hasContent = true;
                 } elseif (
                     $block->getElementsByTagName('a')->length > 0
@@ -123,7 +128,7 @@ final class HtmlParser
                         if ($headingElement->hasAttribute('id')) {
                             $anchor = $document->createElement('a');
                             $anchor->setAttribute('id', $headingElement->getAttribute('id'));
-                            $bodytext .= $document->saveHTML($anchor);
+                            $bodyNodes[] = $anchor;
                         }
                     }
                 }
@@ -138,11 +143,11 @@ final class HtmlParser
                     }
                 }
             }
-            $bodytext .= $document->saveHTML($block);
+            $bodyNodes[] = $block;
             $hasContent = $hasContent || $this->hasContent($block);
         }
         if ($header !== '' || $hasContent) {
-            $sections[] = new Section($header, $headerLayout, trim($bodytext));
+            $sections[] = new Section($header, $headerLayout, $this->serializeContent($bodyNodes));
         }
         if ($sections === [] && $errors === []) {
             $errors[] = 'No importable content was found.';
@@ -154,6 +159,32 @@ final class HtmlParser
             array_values(array_unique($warnings)),
             array_values(array_unique($errors)),
         );
+    }
+
+    public function normalizeBodytext(string $html): string
+    {
+        if (trim($html) === '' || !preg_match('//u', $html) || str_contains($html, "\0")) {
+            return $html;
+        }
+        [$document] = $this->loadDocument($html);
+        if ($document === null) {
+            return $html;
+        }
+        $xpath = new DOMXPath($document);
+        $body = $xpath->query('/html/body')->item(0);
+        if ($body === null || $xpath->query('/html/head/*')->length > 0) {
+            return $html;
+        }
+        // Existing records may contain markup that the importer did not create.
+        foreach ($xpath->query('/html/body//*') as $element) {
+            if (!in_array($element->nodeName, self::ELEMENTS, true)) {
+                return $html;
+            }
+        }
+        if ($xpath->query('/html/body//comment() | /html/body//processing-instruction()')->length > 0) {
+            return $html;
+        }
+        return $this->serializeContent(iterator_to_array($body->childNodes));
     }
 
     public function leadingHeading(string $html): ?string
@@ -333,6 +364,72 @@ final class HtmlParser
             $blocks[] = $wrapper;
         }
         return $blocks;
+    }
+
+    /** @param list<DOMNode> $nodes */
+    private function serializeContent(array $nodes, ?DOMElement $parent = null): string
+    {
+        $blockContext = $parent === null || $this->isBlockElement($parent);
+        $separateBlocks = $parent === null || in_array($parent->tagName, self::LINE_CONTAINERS, true);
+        $html = '';
+        $previousRendered = null;
+        foreach ($nodes as $index => $node) {
+            if ($node instanceof DOMText) {
+                $text = preg_replace('/[ \t\r\n\f]+/', ' ', $node->nodeValue);
+                $previous = $nodes[$index - 1] ?? null;
+                $next = $nodes[$index + 1] ?? null;
+                if (($blockContext && $previous === null) || $this->isWhitespaceBoundary($previous)) {
+                    $text = ltrim($text, ' ');
+                }
+                if (($blockContext && $next === null) || $this->isWhitespaceBoundary($next)) {
+                    $text = rtrim($text, ' ');
+                }
+                if ($text === '') {
+                    continue;
+                }
+                $markup = $node->ownerDocument->saveHTML($node->ownerDocument->createTextNode($text));
+            } elseif ($node instanceof DOMElement) {
+                $markup = $this->serializeElement($node);
+            } else {
+                continue;
+            }
+
+            // TYPO3's RTE renderer expects each complete block to occupy its own line.
+            if ($separateBlocks && $previousRendered !== null
+                && ($this->isBlockElement($previousRendered) || $this->isBlockElement($node))) {
+                $html .= "\n";
+            }
+            $html .= $markup;
+            $previousRendered = $node;
+        }
+        return $html;
+    }
+
+    private function serializeElement(DOMElement $element): string
+    {
+        // Serialize only the element shell to preserve attribute escaping, including literal line breaks in titles.
+        $shell = $element->ownerDocument->saveHTML($element->cloneNode(false));
+        $shell = str_replace(["\r", "\n", "\t", "\f"], ['&#13;', '&#10;', '&#9;', '&#12;'], $shell);
+        if ($element->tagName === 'br') {
+            return $shell;
+        }
+        if ($element->tagName === 'hr') {
+            // TYPO3's encapsLines recognizes a standalone horizontal rule as a self-closing tag.
+            return substr($shell, 0, -1) . ' />';
+        }
+        $closingTag = '</' . $element->tagName . '>';
+        $openingTag = str_ends_with($shell, $closingTag) ? substr($shell, 0, -strlen($closingTag)) : $shell;
+        return $openingTag . $this->serializeContent(iterator_to_array($element->childNodes), $element) . $closingTag;
+    }
+
+    private function isBlockElement(?DOMNode $node): bool
+    {
+        return $node instanceof DOMElement && in_array($node->tagName, self::BLOCK_ELEMENTS, true);
+    }
+
+    private function isWhitespaceBoundary(?DOMNode $node): bool
+    {
+        return $this->isBlockElement($node) || ($node instanceof DOMElement && $node->tagName === 'br');
     }
 
     private function headingText(DOMNode $heading): string

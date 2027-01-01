@@ -108,7 +108,7 @@ final class UpdatePlanner
             $entries[] = $entry;
         }
 
-        // Unheaded text can only be matched by identical content, so changing an unmatched preamble is ambiguous.
+        // Unheaded text can only be matched by identical normalized content, so changing an unmatched preamble is ambiguous.
         $unmatchedUnheaded = false;
         $ambiguousUnheaded = false;
         foreach ($recordKeys as $uid => $key) {
@@ -194,6 +194,6 @@ final class UpdatePlanner
                 return ['heading:' . $heading, $heading];
             }
         }
-        return ['body:' . hash('sha256', $bodytext), '(bodytext without heading)'];
+        return ['body:' . hash('sha256', $this->parser->normalizeBodytext($bodytext)), '(bodytext without heading)'];
     }
 }

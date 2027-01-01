@@ -64,7 +64,7 @@ final class HtmlParserTest extends TestCase
         self::assertStringContainsString('<p>Grüße &amp; 😀</p>', $result->sections[0]->bodytext);
         self::assertStringContainsString('<th scope="col">Item</th>', $result->sections[0]->bodytext);
         self::assertStringContainsString('<td colspan="2">€</td>', $result->sections[0]->bodytext);
-        self::assertStringContainsString('<dl><dt>Term</dt><dd>Definition</dd></dl>', $result->sections[0]->bodytext);
+        self::assertStringContainsString("<dl><dt>Term</dt>\n<dd>Definition</dd></dl>", $result->sections[0]->bodytext);
     }
 
     #[Test]
@@ -116,7 +116,7 @@ final class HtmlParserTest extends TestCase
     {
         $result = (new HtmlParser())->parse('<h2>Heading</h2><p>First<p>Second<ul><li>A<li>B</ul>');
         self::assertSame([], $result->errors);
-        self::assertStringContainsString('<p>First</p><p>Second</p>', $result->sections[0]->bodytext);
+        self::assertStringContainsString("<p>First</p>\n<p>Second</p>", $result->sections[0]->bodytext);
         self::assertStringContainsString('<ul><li>A</li><li>B</li></ul>', $result->sections[0]->bodytext);
     }
 
@@ -134,7 +134,95 @@ final class HtmlParserTest extends TestCase
         self::assertSame([], $result->errors);
         self::assertNotEmpty($result->warnings);
         self::assertCount(2, $result->sections);
-        self::assertSame('<h6>One</h6><p>A</p>', $result->sections[0]->bodytext);
+        self::assertSame("<h6>One</h6>\n<p>A</p>", $result->sections[0]->bodytext);
+    }
+
+    #[Test]
+    public function normalizesMultilineAddressWithoutRemovingIntendedBreaks(): void
+    {
+        $html = "<h1>Impressum</h1>\r\n\r\n<p>\r\n    Example Name<br />\r\n\tMusterstra&szlig;e 2a<br>\n"
+            . "    <br>\n    12345 Musterstadt\n</p>\n\n<p>&nbsp;</p>\n\n<p>Next paragraph</p>";
+        $result = (new HtmlParser())->parse($html, ['h2'], true);
+
+        self::assertSame([], $result->errors);
+        self::assertCount(1, $result->sections);
+        self::assertSame(
+            "<p>Example Name<br>Musterstraße 2a<br><br>12345 Musterstadt</p>\n<p> </p>\n<p>Next paragraph</p>",
+            $result->sections[0]->bodytext,
+        );
+    }
+
+    #[Test]
+    public function preservesWordSpacingAcrossInlineElementsAndNonBreakingSpaces(): void
+    {
+        $html = "<h2>Text</h2><p>Alpha\n    <strong>Beta</strong>\n<em>Gamma</em> and\n"
+            . "<a href=\"/example\" title=\"Line 1&#10;Line 2\">a\nlink</a>\tend<br>\nlast&nbsp;word</p>"
+            . "<p><span>One</span>\n<span>Two</span><span>Three</span></p>";
+        $result = (new HtmlParser())->parse($html);
+
+        self::assertSame([], $result->errors);
+        self::assertSame(
+            '<p>Alpha <strong>Beta</strong> <em>Gamma</em> and '
+            . '<a href="/example" title="Line 1&#10;Line 2">a link</a> end<br>last word</p>' . "\n"
+            . '<p><span>One</span> <span>Two</span><span>Three</span></p>',
+            $result->sections[0]->bodytext,
+        );
+    }
+
+    #[Test]
+    public function formatsCompleteBlocksAndKeepsNestedHtmlStructures(): void
+    {
+        $html = <<<'HTML'
+<h2>Section</h2>
+<h3>Detail</h3>
+
+<p>First
+    paragraph</p>
+<div>
+    <p>Wrapped <br />
+        text</p>
+    <blockquote><p>Quoted</p>
+        <p>Second quote</p></blockquote>
+</div>
+<ul>
+    <li>Outer<ul>
+        <li>Inner<br>
+        More</li>
+    </ul></li>
+    <li>Other</li>
+</ul>
+<table>
+    <tbody>
+        <tr><th>Title</th><td><p>Cell A</p>
+            <p>Cell B</p></td></tr>
+    </tbody>
+</table>
+<dl><dt>Term</dt>
+    <dd>Definition</dd></dl>
+<hr id="divider">
+<p>End</p>
+HTML;
+        $result = (new HtmlParser())->parse($html);
+        self::assertSame([], $result->errors);
+        $expected = "<h3>Detail</h3>\n<p>First paragraph</p>\n"
+            . "<div><p>Wrapped<br>text</p>\n<blockquote><p>Quoted</p>\n<p>Second quote</p></blockquote></div>\n"
+            . "<ul><li>Outer<ul><li>Inner<br>More</li></ul></li><li>Other</li></ul>\n"
+            . "<table><tbody><tr><th>Title</th><td><p>Cell A</p>\n<p>Cell B</p></td></tr></tbody></table>\n"
+            . "<dl><dt>Term</dt>\n<dd>Definition</dd></dl>\n<hr id=\"divider\" />\n<p>End</p>";
+        self::assertSame($expected, $result->sections[0]->bodytext);
+        self::assertSame($expected, (new HtmlParser())->normalizeBodytext($expected));
+    }
+
+    #[Test]
+    public function normalizesLegacyStoredParagraphsButKeepsUnsupportedExistingMarkup(): void
+    {
+        $parser = new HtmlParser();
+        $old = "<p>Example Name<br />\n\tMusterstraße 2a<br>\n 12345 Musterstadt</p>\n\n<p>Next</p>";
+        $expected = "<p>Example Name<br>Musterstraße 2a<br>12345 Musterstadt</p>\n<p>Next</p>";
+        self::assertSame($expected, $parser->normalizeBodytext($old));
+        self::assertSame($expected, $parser->normalizeBodytext($expected));
+        $unsupported = "<p>Existing text<br>\n<img src=\"photo.jpg\"></p>";
+        self::assertSame($unsupported, $parser->normalizeBodytext($unsupported));
     }
 
     #[DataProvider('emptyDocuments')]

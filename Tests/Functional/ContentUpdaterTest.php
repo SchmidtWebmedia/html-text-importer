@@ -174,7 +174,7 @@ final class ContentUpdaterTest extends FunctionalTestCase
         self::assertSame([], $result->errors);
         self::assertSame([$initial->created[0]], $result->updated);
         self::assertSame([], $result->created);
-        self::assertSame('<h1>Privacy</h1><p>New preamble</p>', $this->records()[$initial->created[0]]['bodytext']);
+        self::assertSame("<h1>Privacy</h1>\n<p>New preamble</p>", $this->records()[$initial->created[0]]['bodytext']);
     }
 
     #[Test]
@@ -320,6 +320,33 @@ final class ContentUpdaterTest extends FunctionalTestCase
         foreach ([102, ...$result->created] as $uid) {
             self::assertSame(1, (int)$records[$uid]['sectionIndex']);
         }
+    }
+
+    #[Test]
+    public function updatesPreviouslyImportedUnheadedAddressWithNormalizedHtml(): void
+    {
+        $legacy = "<p>Example Name<br>\n\tMusterstraße 2a<br>\n\t12345 Musterstadt</p>";
+        $this->pool->getConnectionForTable('tt_content')->insert('tt_content', [
+            'uid' => 109, 'pid' => 21, 'CType' => 'text', 'header' => '', 'bodytext' => $legacy, 'sorting' => 256,
+        ]);
+        $before = $this->records();
+        $parsed = $this->parser->parse('<h1>Impressum</h1>' . $legacy, ['h2'], true);
+        $plan = $this->importer->planUpdate($parsed, 21);
+        self::assertFalse($plan->hasConflicts());
+        self::assertSame(UpdateStatus::Updated, $plan->entries[0]->status);
+        self::assertSame(109, $plan->entries[0]->uid);
+        $result = $this->importer->executeUpdate($plan);
+        self::assertSame([], $result->errors);
+        self::assertSame([109], $result->updated);
+        self::assertSame([], $result->created);
+        self::assertSame([], $result->deleted);
+        $after = $this->records();
+        self::assertSame('<p>Example Name<br>Musterstraße 2a<br>12345 Musterstadt</p>', $after[109]['bodytext']);
+        self::assertSame(array_keys($before), array_keys($after));
+        $repeat = $this->importer->planUpdate($parsed, 21);
+        self::assertSame(UpdateStatus::Unchanged, $repeat->entries[0]->status);
+        self::assertSame([], $this->importer->executeUpdate($repeat)->updated);
+        self::assertSame($after, $this->records());
     }
 
     private function command(): CommandTester

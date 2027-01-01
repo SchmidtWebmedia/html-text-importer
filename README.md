@@ -161,9 +161,9 @@ Remove `--dry-run` to apply the plan. To protect specific native text elements f
 
 #### Matching and preservation
 
-The importer matches native `CType=text` records within the selected page, column, and language using unique heading text. Whitespace in headings is normalized for matching, while letter case, punctuation, and numbering are significant. A title in the leading body heading (for example an imported H1 or H6) can identify a headerless element. A preamble without an identifiable heading can only match by identical bodytext. If its bodytext changes and an existing unheaded element cannot be assigned safely, the plan reports a conflict.
+The importer matches native `CType=text` records within the selected page, column, and language using unique heading text. Whitespace in headings is normalized for matching, while letter case, punctuation, and numbering are significant. A title in the leading body heading (for example an imported H1 or H6) can identify a headerless element. A preamble without an identifiable heading can only match by identical normalized bodytext. This lets previously imported text with source-formatting whitespace be identified and normalized while keeping its UID. If substantive content or structure changes and an existing unheaded element cannot be assigned safely, the plan reports a conflict.
 
-Matched text elements keep their UID, native header and header layout, visibility, frame, and other individual settings. The importer passes only changed fields to the DataHandler. In addition to differing sanitized `bodytext`, an explicitly supplied `--section-index` enables `sectionIndex` on matched existing text elements, including those with identical bodytext. Omit the flag to preserve existing section-index settings. Newly inserted elements receive the selected flag value. TYPO3 maintains its usual modification and localization-difference metadata. When all requested values are already stored, the element is skipped, making repeated imports of the same document and options idempotent. Protected and absent source records retain their section-index settings.
+Matched text elements keep their UID, native header and header layout, visibility, frame, and other individual settings. The importer passes only changed fields to the DataHandler. In addition to differing sanitized `bodytext`, an explicitly supplied `--section-index` enables `sectionIndex` on matched existing text elements, including those with identical bodytext. Omit the flag to preserve existing section-index settings. Newly inserted elements receive the selected flag value. TYPO3 maintains its usual modification and localization-difference metadata. When the normalized bodytext and all requested values are already stored, the element is skipped, making repeated imports of the same document and options idempotent. Protected and absent source records retain their section-index settings.
 
 All existing sections remain in TYPO3, including sections absent from the source. Other content types and records selected with `--preserve` are protected. Changed text records with connected translations or pending workspace versions are reported as conflicts for manual review, since DataHandler synchronization could affect related records.
 
@@ -268,6 +268,26 @@ For example, the following fragment with `--skip-h1 --split-level=h2` creates tw
 
 The first element has `header=1. Overview`, `header_layout=2` and a body containing the paragraph, H3, and second paragraph. The second has `header=2. Hosting`, `header_layout=2` and a body containing the list.
 
+### HTML normalization for TYPO3 rendering
+
+Before storing bodytext, the importer normalizes source formatting whitespace so that TYPO3's RTE frontend processing can handle complete HTML blocks. Normal HTML whitespace within text is collapsed to a single space where a word separator is needed. Complete paragraphs and headings occupy individual source lines, with single line separators at block boundaries where TYPO3 expects them. Explicit `<br>` tags, consecutive breaks, intentional empty paragraphs, non-breaking spaces, inline formatting, lists, and tables are retained.
+
+For example, the following address is accepted in a formatted source file.
+
+```html
+<p>Example Name<br />
+    Example Street 2<br />
+    12345 Example Town</p>
+```
+
+The stored bodytext uses this representation.
+
+```html
+<p>Example Name<br>Example Street 2<br>12345 Example Town</p>
+```
+
+Each explicit HTML line break remains visible. The additional line breaks and indentation used to format the source file are normalized so that TYPO3's line-based `lib.parseFunc_RTE` does not generate extra paragraphs from them. Use `--update` to apply the normalization to previously imported, uniquely identifiable sections while retaining their UIDs.
+
 ### Sanitization and limitations
 
 The parser uses PHP DOM and XPath with network access disabled. It retains safe links, including relative URLs, fragments, and the HTTP, HTTPS, mailto and tel schemes. Embedded scripts, stylesheets, inline event handlers, inline styling and custom CSS classes are removed and reported. The text of links with unsafe URLs is retained while the unsafe link target is removed. External resources are never fetched.
@@ -329,7 +349,7 @@ The GitHub Actions workflow runs the following matrix with a compatible PHPUnit 
 | 13.4 | 8.3 | 9.x | 11.5 |
 | 14.3 | 8.4 | 9.x | 11.5 |
 
-The full suite has passed locally in DDEV for TYPO3 **12.4.45** (PHP 8.2.36), **13.4.42** (PHP 8.3.37), and **14.3.14** (PHP 8.4.28). Each run completed 23 unit tests and 36 functional tests with 350 assertions in total, including the update and clean modes. The GitHub Actions workflow runs the same suites on future pushes and pull requests.
+The full suite has passed locally in DDEV for TYPO3 **12.4.45** (PHP 8.2.36), **13.4.42** (PHP 8.3.37), and **14.3.14** (PHP 8.4.28). Each run completed 27 unit tests and 38 functional tests with 377 assertions in total, including the update and clean modes. The GitHub Actions workflow runs the same suites on future pushes and pull requests.
 
 The public TYPO3 12.4 release line is end-of-life and Composer reports security advisories against its available packages. The isolated v12 compatibility job permits their installation for tests with synthetic data. Use a current, security-maintained TYPO3 release or appropriate extended support for actual sites. The extension's Composer configuration retains normal advisory blocking.
 
