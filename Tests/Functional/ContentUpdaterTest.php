@@ -255,6 +255,73 @@ final class ContentUpdaterTest extends FunctionalTestCase
         }
     }
 
+    #[Test]
+    public function sectionIndexOptionUpdatesExistingContentWithIdenticalBodytext(): void
+    {
+        $connection = $this->pool->getConnectionForTable('tt_content');
+        foreach ([101, 102, 103] as $uid) {
+            $connection->update('tt_content', ['sectionIndex' => 0], ['uid' => $uid]);
+        }
+        $before = $this->records();
+        $html = '<h2>A – General information</h2><p>General</p><h2>B – Hosting</h2><p>Old hosting</p>'
+            . '<h2>D – Contact form</h2><p>Contact</p><h2>F – User rights</h2><p>Rights</p>';
+        $file = tempnam(sys_get_temp_dir(), 'html-section-index-');
+        file_put_contents($file, $html);
+        $options = [
+            '--file' => $file, '--page' => '20', '--update' => true, '--section-index' => true, '--preserve' => '103',
+        ];
+        try {
+            $preview = $this->command();
+            self::assertSame(0, $preview->execute($options + ['--dry-run' => true]), $preview->getDisplay());
+            self::assertStringContainsString('[UPDATED] A – General information (UID: 101)', $preview->getDisplay());
+            self::assertStringContainsString('Changed fields: sectionIndex.', $preview->getDisplay());
+            self::assertStringContainsString('[PRESERVED] D – Contact form (UID: 103)', $preview->getDisplay());
+            self::assertStringContainsString('[UNCHANGED] F – User rights (UID: 105)', $preview->getDisplay());
+            self::assertSame($before, $this->records());
+
+            $apply = $this->command();
+            self::assertSame(0, $apply->execute($options), $apply->getDisplay());
+            $after = $this->records();
+            self::assertSame(array_keys($before), array_keys($after));
+            foreach ([101, 102] as $uid) {
+                self::assertSame(1, (int)$after[$uid]['sectionIndex']);
+                $allowed = ['sectionIndex' => true, 'tstamp' => true, 'l18n_diffsource' => true];
+                self::assertSame(array_diff_key($before[$uid], $allowed), array_diff_key($after[$uid], $allowed));
+            }
+            foreach ([103, 104, 105, 106, 107, 108] as $uid) {
+                self::assertSame($before[$uid], $after[$uid]);
+            }
+            $repeat = $this->command();
+            self::assertSame(0, $repeat->execute($options), $repeat->getDisplay());
+            self::assertStringContainsString('[UNCHANGED] A – General information (UID: 101)', $repeat->getDisplay());
+            self::assertStringContainsString('No database changes performed.', $repeat->getDisplay());
+            self::assertSame($after, $this->records());
+        } finally {
+            unlink($file);
+        }
+    }
+
+    #[Test]
+    public function sectionIndexOptionUpdatesChangedTextAndEnablesNewSections(): void
+    {
+        $this->pool->getConnectionForTable('tt_content')->update('tt_content', ['sectionIndex' => 0], ['uid' => 102]);
+        $plan = $this->importer->planUpdate(
+            $this->parser->parse(file_get_contents(__DIR__ . '/../Fixtures/update.html')),
+            20,
+            sectionIndex: true,
+        );
+        self::assertSame(['bodytext' => '<p>Updated hosting</p>', 'sectionIndex' => 1], $plan->entries[1]->fields);
+        $result = $this->importer->executeUpdate($plan);
+        self::assertSame([], $result->errors);
+        self::assertSame([102], $result->updated);
+        self::assertCount(2, $result->created);
+        $records = $this->records();
+        self::assertSame('<p>Updated hosting</p>', $records[102]['bodytext']);
+        foreach ([102, ...$result->created] as $uid) {
+            self::assertSame(1, (int)$records[$uid]['sectionIndex']);
+        }
+    }
+
     private function command(): CommandTester
     {
         return new CommandTester(GeneralUtility::makeInstance(CommandRegistry::class)->get('html:import'));

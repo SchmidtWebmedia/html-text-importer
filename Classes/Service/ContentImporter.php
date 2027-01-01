@@ -109,7 +109,7 @@ final class ContentImporter
         $records = array_reverse($this->pageRecords($pageId));
         $scoped = $this->scopedRecords($records, $colPos, $language);
         $this->validateSelection($scoped, $preserve);
-        $entries = $this->updatePlanner->plan($parsed->sections, $records, $colPos, $language, $preserve);
+        $entries = $this->updatePlanner->plan($parsed->sections, $records, $colPos, $language, $preserve, $sectionIndex);
         foreach ($entries as $index => $entry) {
             if ($entry->status === UpdateStatus::Updated && $this->hasLinkedRecords($scoped[$entry->uid])) {
                 $entries[$index] = $entry->withConflict('Connected translations or workspace versions require manual review.');
@@ -309,7 +309,7 @@ final class ContentImporter
                     if ($record === null || $this->hasLinkedRecords($record)) {
                         throw new RuntimeException('Content UID ' . $entry->uid . ' acquired linked records or disappeared.');
                     }
-                    $this->updateBodytext($entry->uid, $entry->section->bodytext, $updated);
+                    $this->updateRecord($entry->uid, $entry->fields, $updated);
                     $updatedUid = $entry->uid;
                 } else {
                     $afterUid = $entry->afterEntry !== null ? $insertedByEntry[$entry->afterEntry] : $entry->afterUid;
@@ -329,7 +329,7 @@ final class ContentImporter
                     array_splice($order, $afterUid === 0 ? 0 : $position + 1, 0, [$uid]);
                 }
                 $after = array_reverse($this->pageRecords($pageId));
-                $this->assertUpdateEffects($current, $after, $order, $updatedUid);
+                $this->assertUpdateEffects($current, $after, $order, $updatedUid, $entry->fields);
                 $current = $after;
             }
         } catch (Throwable $exception) {
@@ -346,17 +346,23 @@ final class ContentImporter
         return new ImportResult($created, [], $errors, $updated);
     }
 
-    /** @param list<int> $updated */
-    private function updateBodytext(int $uid, string $bodytext, array &$updated): void
+    /**
+     * @param array{bodytext?: string, sectionIndex?: int} $fields
+     * @param list<int> $updated
+     */
+    private function updateRecord(int $uid, array $fields, array &$updated): void
     {
+        if ($fields === [] || array_diff_key($fields, ['bodytext' => true, 'sectionIndex' => true]) !== []) {
+            throw new RuntimeException('Invalid update fields for content UID ' . $uid . '.');
+        }
         $handler = GeneralUtility::makeInstance(DataHandler::class);
         try {
             $handler->dontProcessTransformations = true;
-            $handler->start([self::TABLE => [$uid => ['bodytext' => $bodytext]]], []);
+            $handler->start([self::TABLE => [$uid => $fields]], []);
             $handler->process_datamap();
         } finally {
             $record = $this->findRecord(self::TABLE, $uid);
-            if ($record !== null && $record['bodytext'] === $bodytext) {
+            if ($record !== null && $this->matches($record, $fields)) {
                 $updated[] = $uid;
             }
         }
@@ -364,7 +370,7 @@ final class ContentImporter
             throw new RuntimeException('Update of content UID ' . $uid . ' failed: ' . implode(' | ', $handler->errorLog));
         }
         if (!in_array($uid, $updated, true)) {
-            throw new RuntimeException('DataHandler did not save the requested bodytext for content UID ' . $uid . '.');
+            throw new RuntimeException('DataHandler did not save the requested fields for content UID ' . $uid . '.');
         }
     }
 
@@ -372,9 +378,15 @@ final class ContentImporter
      * @param list<array<string, mixed>> $before
      * @param list<array<string, mixed>> $after
      * @param list<int> $order
+     * @param array{bodytext?: string, sectionIndex?: int} $updatedFields
      */
-    private function assertUpdateEffects(array $before, array $after, array $order, ?int $updatedUid): void
-    {
+    private function assertUpdateEffects(
+        array $before,
+        array $after,
+        array $order,
+        ?int $updatedUid,
+        array $updatedFields,
+    ): void {
         $actualOrder = array_map(static fn(array $record): int => (int)$record['uid'], $after);
         if ($actualOrder !== $order) {
             throw new RuntimeException('DataHandler did not retain the planned content order.');
@@ -385,7 +397,8 @@ final class ContentImporter
             $allowed = ['sorting' => true];
             $uid = (int)$original['uid'];
             if ($uid === $updatedUid) {
-                $allowed += ['bodytext' => true, 'tstamp' => true, 'l18n_diffsource' => true];
+                $allowed += array_fill_keys(array_keys($updatedFields), true);
+                $allowed += ['tstamp' => true, 'l18n_diffsource' => true];
             }
             $expected = array_diff_key($original, $allowed);
             $actual = array_diff_key($afterByUid[$uid], $allowed);

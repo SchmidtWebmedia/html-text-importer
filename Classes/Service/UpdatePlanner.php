@@ -20,8 +20,14 @@ final class UpdatePlanner
      * @param list<int> $preserve
      * @return list<UpdateEntry>
      */
-    public function plan(array $sections, array $pageRecords, int $colPos, int $language, array $preserve = []): array
-    {
+    public function plan(
+        array $sections,
+        array $pageRecords,
+        int $colPos,
+        int $language,
+        array $preserve = [],
+        bool $sectionIndex = false,
+    ): array {
         $records = array_column($pageRecords, null, 'uid');
         $positions = array_flip(array_keys($records));
         $scoped = array_filter($records, static function (array $record) use ($colPos, $language): bool {
@@ -75,8 +81,22 @@ final class UpdatePlanner
                 $entry = (new UpdateEntry(UpdateStatus::Conflict, $label, $section, $uid))
                     ->withConflict('The heading representation changed. Use the original split options.');
             } else {
-                $status = $section->bodytext === (string)$record['bodytext'] ? UpdateStatus::Unchanged : UpdateStatus::Updated;
-                $entry = new UpdateEntry($status, $label, $section, $uid);
+                $fields = [];
+                if ($section->bodytext !== (string)$record['bodytext']) {
+                    $fields['bodytext'] = $section->bodytext;
+                }
+                if ($sectionIndex && (int)($record['sectionIndex'] ?? 0) !== 1) {
+                    $fields['sectionIndex'] = 1;
+                }
+                $status = $fields === [] ? UpdateStatus::Unchanged : UpdateStatus::Updated;
+                $entry = new UpdateEntry(
+                    $status,
+                    $label,
+                    $section,
+                    $uid,
+                    detail: $fields === [] ? '' : 'Changed fields: ' . implode(', ', array_keys($fields)) . '.',
+                    fields: $fields,
+                );
             }
             if ($positions[$uid] <= $lastPosition) {
                 $entry = $entry->withConflict('The existing record order contradicts the source order.');

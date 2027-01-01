@@ -36,7 +36,7 @@ final class ImportCommand extends Command
             ->addOption('language', null, InputOption::VALUE_REQUIRED, 'Target language ID', '0')
             ->addOption('split-level', null, InputOption::VALUE_REQUIRED, 'Heading levels h1 through h6, comma-separated', 'h2')
             ->addOption('skip-h1', null, InputOption::VALUE_NONE, 'Skip the leading H1 document title')
-            ->addOption('section-index', null, InputOption::VALUE_NONE, 'Enable section indexes for imported elements')
+            ->addOption('section-index', null, InputOption::VALUE_NONE, 'Enable section indexes for created and matched update elements')
             ->addOption('update', null, InputOption::VALUE_NONE, 'Update uniquely matched text elements and insert new sections')
             ->addOption('clean', null, InputOption::VALUE_NONE, 'Replace all native text elements in the target scope, except preserved UIDs')
             ->addOption('exclude', null, InputOption::VALUE_REQUIRED, 'Content element UIDs to exclude from --clean, comma-separated')

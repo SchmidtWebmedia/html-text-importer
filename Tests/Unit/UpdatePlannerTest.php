@@ -148,6 +148,38 @@ final class UpdatePlannerTest extends TestCase
         self::assertSame(1, $entries[0]->uid);
     }
 
+    #[Test]
+    public function plansOnlyChangedFieldsWhenSectionIndexIsRequested(): void
+    {
+        $records = [
+            $this->record(1, 'A', '<p>Same</p>'),
+            $this->record(2, 'B', '<p>Old</p>'),
+            $this->record(3, 'C', '<p>Same</p>', sectionIndex: 1),
+            $this->record(4, 'D', '<p>Protected</p>'),
+            $this->record(5, 'Absent'),
+        ];
+        $sections = [
+            new Section('A', 2, '<p>Same</p>'), new Section('B', 2, '<p>New</p>'),
+            new Section('C', 2, '<p>Same</p>'), new Section('D', 2, '<p>Protected</p>'),
+        ];
+        $planner = new UpdatePlanner();
+        $default = $planner->plan($sections, $records, 0, 0, [4]);
+        self::assertSame(UpdateStatus::Unchanged, $default[0]->status);
+        self::assertSame([], $default[0]->fields);
+        self::assertSame(['bodytext' => '<p>New</p>'], $default[1]->fields);
+
+        $enabled = $planner->plan($sections, $records, 0, 0, [4], sectionIndex: true);
+        self::assertSame([
+            UpdateStatus::Updated, UpdateStatus::Updated, UpdateStatus::Unchanged,
+            UpdateStatus::Preserved, UpdateStatus::NotInSource,
+        ], $this->statuses($enabled));
+        self::assertSame(['sectionIndex' => 1], $enabled[0]->fields);
+        self::assertSame(['bodytext' => '<p>New</p>', 'sectionIndex' => 1], $enabled[1]->fields);
+        self::assertSame([], $enabled[2]->fields);
+        self::assertSame([], $enabled[3]->fields);
+        self::assertSame([], $enabled[4]->fields);
+    }
+
     private function record(
         int $uid,
         string $header,
@@ -155,9 +187,10 @@ final class UpdatePlannerTest extends TestCase
         string $type = 'text',
         int $colPos = 0,
         int $language = 0,
+        int $sectionIndex = 0,
     ): array {
         return ['uid' => $uid, 'header' => $header, 'bodytext' => $bodytext, 'CType' => $type, 'colPos' => $colPos,
-            'sys_language_uid' => $language, 'sorting' => $uid * 256];
+            'sys_language_uid' => $language, 'sorting' => $uid * 256, 'sectionIndex' => $sectionIndex];
     }
 
     /** @return list<Section> */

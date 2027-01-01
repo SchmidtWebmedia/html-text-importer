@@ -6,6 +6,7 @@ namespace SchmidtWebmedia\HtmlTextImporter\Model;
 
 final readonly class UpdateEntry
 {
+    /** @param array{bodytext?: string, sectionIndex?: int} $fields */
     public function __construct(
         public UpdateStatus $status,
         public string $label,
@@ -14,6 +15,7 @@ final readonly class UpdateEntry
         public ?int $afterUid = null,
         public ?int $afterEntry = null,
         public string $detail = '',
+        public array $fields = [],
     ) {
     }
 

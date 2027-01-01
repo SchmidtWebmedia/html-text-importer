@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Apply `--section-index` to matched existing text elements in update mode, even when their bodytext is unchanged, and report the changed fields in the update plan.
+
 - Add `--clean` to replace all native text records in the target page, column, and language after successfully creating the new content.
 - Add `--exclude` to preserve explicitly selected UIDs during clean imports, with dry-run reporting and scope validation.
 
@@ -17,4 +19,4 @@
 - Add section-index, column, language, title-skipping, and dry-run options.
 - Support explicit replacement and preservation by UID with scope validation, creation-before-deletion, and partial-failure reporting.
 - Add parser unit tests, TYPO3 functional tests, and a GitHub Actions compatibility matrix for TYPO3 12.4, 13.4, and 14.3.
-- Verify all import modes locally on TYPO3 12.4.45, 13.4.42, and 14.3.14 (56 tests per version).
+- Verify all import modes locally on TYPO3 12.4.45, 13.4.42, and 14.3.14 (59 tests per version).

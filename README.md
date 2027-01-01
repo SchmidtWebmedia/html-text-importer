@@ -86,8 +86,8 @@ Options that take a value can be supplied as `--option=value` or `--option value
 | `--language=ID` | No | `0` | Non-negative TYPO3 site language ID (`sys_language_uid`). For example, `--language=1` targets language ID 1 if it is configured for the site. `0` is the default language. This selects the record language. The HTML text is imported in its original language. |
 | `--split-level=LEVELS` | No | `h2` | Start a new text element at every heading of the selected levels. Accepts `h1` through `h6`, for example `--split-level=h2,h3`. Other headings stay in the bodytext at their original level. H6 starts a new element with an H6 body heading. |
 | `--skip-h1` | No | Off | Skip the leading H1 document title when it appears before other content. Useful when the TYPO3 page already renders the document title. Subsequent H1 headings follow the normal split rules. |
-| `--section-index` | No | Off (`0`) | Enable the native `sectionIndex` flag for newly created elements (`1`), making them available to section menus. During an update, existing elements retain their current flag. |
-| `--update` | No | Off | Match existing native text elements using unique headings, update changed bodytext in place and insert new sections at the corresponding positions. Existing UIDs and settings are retained. Unchanged elements are skipped, old sections are kept, and conflicts block the plan. |
+| `--section-index` | No | Off (new elements: `0`, existing elements: current value) | Enable the native `sectionIndex` flag (`1`) for newly created elements and, with `--update`, uniquely matched existing text elements. This applies even when their bodytext is identical. Omit the option to preserve the existing flag during updates. |
+| `--update` | No | Off | Match existing native text elements using unique headings, update changed bodytext and the explicitly requested section-index setting in place, and insert new sections at the corresponding positions. Existing UIDs and other settings are retained. Unchanged elements are skipped, old sections are kept, and conflicts block the plan. |
 | `--clean` | No | Off | Reset all existing native text elements in the target scope, including duplicates and hidden elements. The entire source is created with new UIDs before the old selected text elements are deleted. Other content types and protected UIDs are kept. |
 | `--exclude=UIDS` | No | None | Protect specific existing UIDs during `--clean`, for example `--exclude=42,43`. Requires `--clean`. Combines with `--preserve`. The full source is still imported, so a protected element with a source heading can remain alongside a newly imported element. |
 | `--replace=UIDS` | No | None | Replace only the explicitly selected existing native text elements, for example `--replace=123,456`. Creates and verifies the entire source with new UIDs before deleting the listed old elements. Other existing records are kept. |
@@ -103,7 +103,7 @@ The mode is determined by the selected switch. If none of the mode options is su
 | Mode | Select with | Existing native text elements | New native text elements |
 | --- | --- | --- | --- |
 | Append (default) | Omit `--update`, `--clean` and `--replace` | All retained | Full source appended on every run, even if identical content already exists. |
-| Update | `--update` | Matched elements updated in place if changed. Unmatched and unchanged elements retained. | New sections inserted in source order using existing matches. |
+| Update | `--update` | Matched elements updated in place if bodytext or an explicitly requested section index differs. Unmatched and unchanged elements retained. | New sections inserted in source order using existing matches. |
 | Clean | `--clean` | All text elements in the selected scope deleted after successful creation, except protected UIDs. | Full source created with new UIDs. |
 | Selective replacement | `--replace=UIDS` | Only listed text elements deleted after successful creation. | Full source created with new UIDs. |
 
@@ -163,7 +163,7 @@ Remove `--dry-run` to apply the plan. To protect specific native text elements f
 
 The importer matches native `CType=text` records within the selected page, column, and language using unique heading text. Whitespace in headings is normalized for matching, while letter case, punctuation, and numbering are significant. A title in the leading body heading (for example an imported H1 or H6) can identify a headerless element. A preamble without an identifiable heading can only match by identical bodytext. If its bodytext changes and an existing unheaded element cannot be assigned safely, the plan reports a conflict.
 
-Matched text elements keep their UID, native header and header layout, visibility, section index, frame, and other individual settings. Only differing sanitized `bodytext` is passed to the DataHandler. TYPO3 maintains its usual modification and localization-difference metadata. `--section-index` applies to newly inserted records. Identical stored bodytext requires no save, making repeated imports of the same document idempotent.
+Matched text elements keep their UID, native header and header layout, visibility, frame, and other individual settings. The importer passes only changed fields to the DataHandler. In addition to differing sanitized `bodytext`, an explicitly supplied `--section-index` enables `sectionIndex` on matched existing text elements, including those with identical bodytext. Omit the flag to preserve existing section-index settings. Newly inserted elements receive the selected flag value. TYPO3 maintains its usual modification and localization-difference metadata. When all requested values are already stored, the element is skipped, making repeated imports of the same document and options idempotent. Protected and absent source records retain their section-index settings.
 
 All existing sections remain in TYPO3, including sections absent from the source. Other content types and records selected with `--preserve` are protected. Changed text records with connected translations or pending workspace versions are reported as conflicts for manual review, since DataHandler synchronization could affect related records.
 
@@ -189,8 +189,8 @@ Duplicate source headings, ambiguous existing headings, conflicting source order
 
 | Status | Meaning |
 | --- | --- |
-| `UNCHANGED` | Unique match with identical bodytext. |
-| `UPDATED` | Unique match with differing bodytext. The existing UID will be retained. |
+| `UNCHANGED` | Unique match with identical bodytext and all requested settings already applied. |
+| `UPDATED` | Unique match with differing bodytext or a changed explicitly requested section-index setting. The existing UID will be retained. The report lists the changed fields. |
 | `INSERTED` | New source section with a determined insertion position. |
 | `NOT_IN_SOURCE` | Existing text section whose identity is absent from the source. It remains in TYPO3. |
 | `PRESERVED` | Other content type or explicitly protected record. |
@@ -329,7 +329,7 @@ The GitHub Actions workflow runs the following matrix with a compatible PHPUnit 
 | 13.4 | 8.3 | 9.x | 11.5 |
 | 14.3 | 8.4 | 9.x | 11.5 |
 
-The full suite has passed locally in DDEV for TYPO3 **12.4.45** (PHP 8.2.36), **13.4.42** (PHP 8.3.37), and **14.3.14** (PHP 8.4.28). Each run completed 22 unit tests and 34 functional tests with 311 assertions in total, including the update and clean modes. The GitHub Actions workflow runs the same suites on future pushes and pull requests.
+The full suite has passed locally in DDEV for TYPO3 **12.4.45** (PHP 8.2.36), **13.4.42** (PHP 8.3.37), and **14.3.14** (PHP 8.4.28). Each run completed 23 unit tests and 36 functional tests with 350 assertions in total, including the update and clean modes. The GitHub Actions workflow runs the same suites on future pushes and pull requests.
 
 The public TYPO3 12.4 release line is end-of-life and Composer reports security advisories against its available packages. The isolated v12 compatibility job permits their installation for tests with synthetic data. Use a current, security-maintained TYPO3 release or appropriate extended support for actual sites. The extension's Composer configuration retains normal advisory blocking.
 

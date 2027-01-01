@@ -86,8 +86,8 @@ Optionen mit einem Wert können als `--option=wert` oder `--option wert` angegeb
 | `--language=ID` | Nein | `0` | Nicht negative TYPO3-Site-Sprach-ID (`sys_language_uid`). Beispielsweise wählt `--language=1` die Sprach-ID 1, wenn diese für die Site konfiguriert ist. `0` steht für die Standardsprache. Damit wird die Datensatzsprache festgelegt. Der HTML-Text wird in seiner Originalsprache importiert. |
 | `--split-level=LEVELS` | Nein | `h2` | Beginnt bei jeder Überschrift der gewählten Ebenen ein neues Text-Inhaltselement. Unterstützt sind `h1` bis `h6`, beispielsweise `--split-level=h2,h3`. Andere Überschriften bleiben in ihrer ursprünglichen Hierarchie im Bodytext. H6 beginnt ein neues Element mit einer H6-Überschrift im Bodytext. |
 | `--skip-h1` | Nein | Aus | Überspringt die führende H1-Dokumentüberschrift, wenn sie vor dem übrigen Inhalt steht. Sinnvoll, wenn TYPO3 den Dokumenttitel bereits ausgibt. Nachfolgende H1-Überschriften werden gemäß den normalen Trennregeln verarbeitet. |
-| `--section-index` | Nein | Aus (`0`) | Aktiviert das native Feld `sectionIndex` (`1`) bei neu erstellten Elementen, damit diese für Abschnittsmenüs verfügbar sind. Beim Update behalten bestehende Elemente ihren aktuellen Wert. |
-| `--update` | Nein | Aus | Ordnet bestehende native Text-Inhaltselemente über eindeutige Überschriften zu, aktualisiert geänderten Bodytext direkt im bestehenden Datensatz und fügt neue Abschnitte an der passenden Position ein. UIDs und Einstellungen bleiben erhalten. Unveränderte Elemente werden übersprungen, fehlende Abschnitte erhalten und Konflikte blockieren den Plan. |
+| `--section-index` | Nein | Aus (neue Elemente: `0`, bestehende Elemente: aktueller Wert) | Aktiviert das native Feld `sectionIndex` (`1`) bei neu erstellten Elementen und mit `--update` auch bei eindeutig zugeordneten bestehenden Textelementen. Dies gilt auch bei identischem Bodytext. Lasse die Option weg, um die bestehenden Werte beim Update zu erhalten. |
+| `--update` | Nein | Aus | Ordnet bestehende native Text-Inhaltselemente über eindeutige Überschriften zu, aktualisiert geänderten Bodytext und den ausdrücklich angeforderten Abschnittsindex direkt im bestehenden Datensatz und fügt neue Abschnitte an der passenden Position ein. UIDs und übrige Einstellungen bleiben erhalten. Unveränderte Elemente werden übersprungen, fehlende Abschnitte erhalten und Konflikte blockieren den Plan. |
 | `--clean` | Nein | Aus | Setzt alle vorhandenen nativen Text-Inhaltselemente im Zielbereich zurück, einschließlich Duplikaten und ausgeblendeten Elementen. Bevor die ausgewählten alten Texte gelöscht werden, wird die gesamte Quelle mit neuen UIDs erstellt. Andere Inhaltstypen und geschützte UIDs bleiben erhalten. |
 | `--exclude=UIDS` | Nein | Keine | Schützt bestimmte vorhandene UIDs während `--clean`, beispielsweise `--exclude=42,43`. Erfordert `--clean` und kann mit `--preserve` kombiniert werden. Das gesamte Quelldokument wird weiterhin importiert. Ein geschütztes Element mit derselben Überschrift wie in der Quelle kann daher neben einem neu importierten Element erhalten bleiben. |
 | `--replace=UIDS` | Nein | Keine | Ersetzt ausschließlich die ausdrücklich ausgewählten vorhandenen nativen Text-Inhaltselemente, beispielsweise `--replace=123,456`. Die gesamte Quelle wird mit neuen UIDs erstellt und geprüft, bevor die angegebenen alten Elemente gelöscht werden. Alle übrigen vorhandenen Datensätze bleiben erhalten. |
@@ -103,7 +103,7 @@ Der gewählte Schalter legt den Modus fest. Ohne einen Modusschalter gilt der St
 | Modus | Auswahl | Vorhandene native Textelemente | Neue native Textelemente |
 | --- | --- | --- | --- |
 | Anhängen (Standard) | `--update`, `--clean` und `--replace` weglassen | Alle bleiben erhalten. | Die vollständige Quelle wird bei jedem Aufruf angehängt, auch bei bereits identischen Inhalten. |
-| Aktualisieren | `--update` | Zugeordnete Elemente werden bei Änderungen direkt aktualisiert. Nicht zugeordnete und unveränderte Elemente bleiben erhalten. | Neue Abschnitte werden gemäß der Reihenfolge der Quelle anhand vorhandener Zuordnungen eingefügt. |
+| Aktualisieren | `--update` | Zugeordnete Elemente werden bei abweichendem Bodytext oder einem ausdrücklich angeforderten Abschnittsindex direkt aktualisiert. Nicht zugeordnete und unveränderte Elemente bleiben erhalten. | Neue Abschnitte werden gemäß der Reihenfolge der Quelle anhand vorhandener Zuordnungen eingefügt. |
 | Zurücksetzen (Clean) | `--clean` | Alle Textelemente im Zielbereich werden nach erfolgreichem Erstellen der neuen Elemente gelöscht, ausgenommen geschützte UIDs. | Die vollständige Quelle wird mit neuen UIDs erstellt. |
 | Selektives Ersetzen | `--replace=UIDS` | Ausschließlich die aufgelisteten Textelemente werden nach erfolgreicher Erstellung gelöscht. | Die vollständige Quelle wird mit neuen UIDs erstellt. |
 
@@ -163,7 +163,7 @@ Entferne `--dry-run`, um den Plan auszuführen. Mit `--preserve=42,43` schützt 
 
 Die Extension ordnet native Datensätze mit `CType=text` innerhalb der ausgewählten Seite, Spalte und Sprache anhand eindeutiger Überschriftentexte zu. Leerraum in Überschriften wird für die Zuordnung normalisiert. Groß- und Kleinschreibung, Satzzeichen und Nummerierung sind relevant. Eine führende Überschrift im Bodytext (beispielsweise eine importierte H1 oder H6) kann ein Element ohne nativen Header identifizieren. Eine Einleitung ohne identifizierbare Überschrift ist nur bei identischem Bodytext eindeutig zuzuordnen. Ändert sich ihr Bodytext und lässt sich ein vorhandenes Element ohne Überschrift nicht sicher zuordnen, meldet der Plan einen Konflikt.
 
-Zugeordnete Textelemente behalten ihre UID, den nativen Header, das Header-Layout, die Sichtbarkeit, den Abschnittsindex, den Frame und andere individuelle Einstellungen. Nur abweichender bereinigter `bodytext` wird an den DataHandler übergeben. TYPO3 pflegt seine üblichen Änderungs- und Lokalisierungsmetadaten. `--section-index` gilt für neu eingefügte Datensätze. Bei identischem gespeichertem Bodytext ist kein Speichern erforderlich. Der wiederholte Import desselben Dokuments ist damit idempotent.
+Zugeordnete Textelemente behalten ihre UID, den nativen Header, das Header-Layout, die Sichtbarkeit, den Frame und andere individuelle Einstellungen. Die Extension übergibt nur geänderte Felder an den DataHandler. Zusätzlich zu abweichendem bereinigtem `bodytext` aktiviert ein ausdrücklich angegebenes `--section-index` das Feld `sectionIndex` bei zugeordneten bestehenden Textelementen. Dies gilt auch bei identischem Bodytext. Ohne diesen Schalter werden die vorhandenen Abschnittsindex-Einstellungen beim Update erhalten. Neu eingefügte Elemente erhalten den gewählten Wert. TYPO3 pflegt seine üblichen Änderungs- und Lokalisierungsmetadaten. Sind alle angeforderten Werte bereits gespeichert, wird das Element übersprungen. Der wiederholte Import desselben Dokuments mit denselben Optionen ist damit idempotent. Geschützte Elemente und Abschnitte, die in der Quelle fehlen, behalten ihre Abschnittsindex-Einstellungen.
 
 Alle bestehenden Abschnitte bleiben in TYPO3 erhalten, auch wenn sie in der Quelle fehlen. Andere Inhaltstypen und mit `--preserve` ausgewählte Datensätze sind geschützt. Geänderte Textelemente mit verbundenen Übersetzungen oder offenen Workspace-Versionen werden zur manuellen Prüfung als Konflikt gemeldet, da der DataHandler verknüpfte Datensätze synchronisieren kann.
 
@@ -189,8 +189,8 @@ Doppelte Überschriften in der Quelle, mehrdeutige vorhandene Überschriften, wi
 
 | Status | Bedeutung |
 | --- | --- |
-| `UNCHANGED` | Eindeutige Zuordnung mit identischem Bodytext. |
-| `UPDATED` | Eindeutige Zuordnung mit abweichendem Bodytext. Die bestehende UID bleibt erhalten. |
+| `UNCHANGED` | Eindeutige Zuordnung mit identischem Bodytext und bereits angewendeten angeforderten Einstellungen. |
+| `UPDATED` | Eindeutige Zuordnung mit abweichendem Bodytext oder einer Änderung des ausdrücklich angeforderten Abschnittsindex. Die bestehende UID bleibt erhalten. Der Bericht zeigt die geänderten Felder. |
 | `INSERTED` | Neuer Quellabschnitt mit ermittelter Einfügeposition. |
 | `NOT_IN_SOURCE` | Vorhandener Textabschnitt, dessen Identität in der Quelle fehlt. Er bleibt in TYPO3 erhalten. |
 | `PRESERVED` | Anderer Inhaltstyp oder ausdrücklich geschützter Datensatz. |
@@ -329,7 +329,7 @@ Der GitHub-Actions-Workflow führt folgende Testmatrix mit jeweils kompatiblen P
 | 13.4 | 8.3 | 9.x | 11.5 |
 | 14.3 | 8.4 | 9.x | 11.5 |
 
-Die vollständige Testsuite war lokal in DDEV mit TYPO3 **12.4.45** (PHP 8.2.36), **13.4.42** (PHP 8.3.37) und **14.3.14** (PHP 8.4.28) erfolgreich. Pro Lauf wurden 22 Unit-Tests und 34 Functional-Tests mit insgesamt 311 Assertions durchgeführt, einschließlich Update- und Clean-Modus. Der GitHub-Actions-Workflow führt dieselben Tests bei zukünftigen Pushes und Pull Requests aus.
+Die vollständige Testsuite war lokal in DDEV mit TYPO3 **12.4.45** (PHP 8.2.36), **13.4.42** (PHP 8.3.37) und **14.3.14** (PHP 8.4.28) erfolgreich. Pro Lauf wurden 23 Unit-Tests und 36 Functional-Tests mit insgesamt 350 Assertions durchgeführt, einschließlich Update- und Clean-Modus. Der GitHub-Actions-Workflow führt dieselben Tests bei zukünftigen Pushes und Pull Requests aus.
 
 Die öffentlich verfügbare TYPO3-Version 12.4 hat das Ende ihres regulären Supportzeitraums erreicht und Composer meldet Sicherheitswarnungen für die verfügbaren Pakete. Der isolierte v12-Kompatibilitätsjob erlaubt die Installation für Tests mit synthetischen Daten. Verwende für tatsächliche Websites eine aktuelle, sicherheitsgepflegte TYPO3-Version oder geeigneten Extended Support. In der Composer-Konfiguration der Extension bleibt die reguläre Blockierung unsicherer Pakete aktiv.
 
